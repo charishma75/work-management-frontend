@@ -1,190 +1,138 @@
 import { useState, useEffect } from "react";
 import { useNavigate, useSearchParams, Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
-
-function generateCaptcha() {
-  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  let code = "";
-  for (let i = 0; i < 5; i += 1) {
-    code += chars[Math.floor(Math.random() * chars.length)];
-  }
-  return code;
-}
+import api from "../utils/api";
 
 function Login() {
   const [loginType, setLoginType] = useState("student"); // "student" | "admin"
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [captcha, setCaptcha] = useState(generateCaptcha());
-  const [captchaInput, setCaptchaInput] = useState("");
   const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { loginAdmin } = useAuth();
+  const { setAdminData } = useAuth();
+  
+  const [otpSent, setOtpSent] = useState(false);
+  const [otp, setOtp] = useState("");
 
   useEffect(() => {
     const type = searchParams.get("type");
     if (type === "admin") setLoginType("admin");
   }, [searchParams]);
 
-  const refreshCaptcha = () => {
-    setCaptcha(generateCaptcha());
-    setCaptchaInput("");
-  };
-
-  const handleLogin = (e) => {
+  const handleLogin = async (e) => {
     e.preventDefault();
     setError("");
+    setMessage("");
 
-    if (!captchaInput.trim()) {
-      setError("Please enter the captcha.");
-      return;
+    try {
+      const response = await api.post("/auth/login", { 
+        email: email.trim().toLowerCase(), 
+        password 
+      });
+      setMessage(response.data.message);
+      setOtpSent(true);
+    } catch (err) {
+      setError(err.response?.data?.message || "Invalid credentials.");
     }
-    if (captchaInput.trim().toUpperCase() !== captcha.toUpperCase()) {
-      setError("Captcha is incorrect. Please try again.");
-      refreshCaptcha();
-      return;
-    }
-
-    if (loginType === "admin") {
-      const result = loginAdmin(email, password);
-      if (result.success) {
-        navigate("/admin");
-        return;
-      }
-      setError(result.message || "Invalid credentials.");
-      return;
-    }
-
-    // Student login: check against registered users in localStorage
-    const users = JSON.parse(localStorage.getItem("students") || "[]");
-    const user = users.find(
-      (u) => u.email.toLowerCase() === email.toLowerCase() && u.password === password
-    );
-    if (user) {
-      sessionStorage.setItem(
-        "studentUser",
-        JSON.stringify({ email: user.email, name: user.name })
-      );
-      navigate("/student");
-      return;
-    }
-    setError("Invalid email or password. Register first if you don't have an account.");
   };
 
-  const handleGoogleLogin = () => {
-    // Demo "Continue with Google" flow (no real OAuth)
-    const demoUser = {
-      email: "google.student@example.com",
-      name: "Google Student",
-    };
-    sessionStorage.setItem("studentUser", JSON.stringify(demoUser));
-    navigate("/student");
+  const handleVerifyOtp = async (e) => {
+    e.preventDefault();
+    setError("");
+    setMessage("");
+
+    if (!otp.trim()) {
+      setError("Please enter the OTP.");
+      return;
+    }
+
+    try {
+      const response = await api.post("/auth/verify-otp", {
+        email: email.trim().toLowerCase(),
+        otp: otp.trim()
+      });
+
+      const data = response.data;
+      sessionStorage.setItem("jwtToken", data.token);
+
+      if (data.role === "ROLE_ADMIN") {
+        setAdminData({ email: data.email, role: "admin", name: data.name });
+        navigate("/admin");
+      } else {
+        sessionStorage.setItem(
+          "studentUser",
+          JSON.stringify({ email: data.email, name: data.name })
+        );
+        navigate("/student");
+      }
+    } catch (err) {
+      setError(err.response?.data?.message || "Invalid OTP.");
+    }
   };
 
   return (
     <div className="container auth-page">
       <h2>Login</h2>
 
-      <div className="login-type-tabs">
-        <button
-          type="button"
-          className={loginType === "student" ? "active" : ""}
-          onClick={() => setLoginType("student")}
-        >
-          Student Login
-        </button>
-        <button
-          type="button"
-          className={loginType === "admin" ? "active" : ""}
-          onClick={() => setLoginType("admin")}
-        >
-          Admin Login
-        </button>
-      </div>
-
-      <form onSubmit={handleLogin}>
-        <input
-          type="email"
-          placeholder="Email"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          required
-        />
-        <input
-          type="password"
-          placeholder="Password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          required
-        />
-
-        <div className="captcha-wrapper">
-          <label style={{ display: "block", textAlign: "left", marginBottom: 4 }}>
-            Enter the captcha
-          </label>
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 8,
-              marginBottom: 8,
-              flexWrap: "wrap",
-            }}
-          >
-            <div
-              style={{
-                padding: "6px 12px",
-                background: "#f3f3f3",
-                borderRadius: 4,
-                letterSpacing: "4px",
-                fontWeight: "bold",
-                userSelect: "none",
-              }}
-            >
-              {captcha}
-            </div>
-            <button
-              type="button"
-              onClick={refreshCaptcha}
-              style={{
-                border: "none",
-                background: "transparent",
-                color: "#007bff",
-                cursor: "pointer",
-                padding: 0,
-              }}
-            >
-              Refresh
-            </button>
-          </div>
-          <input
-            type="text"
-            placeholder="Type the text shown above"
-            value={captchaInput}
-            onChange={(e) => setCaptchaInput(e.target.value)}
-            required
-          />
-        </div>
-
-        {error && <p className="auth-error">{error}</p>}
-        <button type="submit">Login</button>
-      </form>
-
-      {loginType === "student" && (
-        <>
+      {!otpSent && (
+        <div className="login-type-tabs">
           <button
             type="button"
-            onClick={handleGoogleLogin}
-            className="google-btn"
+            className={loginType === "student" ? "active" : ""}
+            onClick={() => setLoginType("student")}
           >
-            <span className="google-icon">G</span>
-            <span>Continue with Google</span>
+            Student Login
           </button>
-          <p className="auth-link">
-            Don't have an account? <Link to="/register">Register</Link>
-          </p>
-        </>
+          <button
+            type="button"
+            className={loginType === "admin" ? "active" : ""}
+            onClick={() => setLoginType("admin")}
+          >
+            Admin Login
+          </button>
+        </div>
+      )}
+
+      {!otpSent ? (
+        <form onSubmit={handleLogin}>
+          <input
+            type="email"
+            placeholder="Email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            required
+          />
+          <input
+            type="password"
+            placeholder="Password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            required
+          />
+          {error && <p className="auth-error">{error}</p>}
+          <button type="submit">Login</button>
+        </form>
+      ) : (
+        <form onSubmit={handleVerifyOtp}>
+          <p className="auth-message">{message}</p>
+          <input
+            type="text"
+            placeholder="Enter OTP sent to your email"
+            value={otp}
+            onChange={(e) => setOtp(e.target.value)}
+            required
+          />
+          {error && <p className="auth-error">{error}</p>}
+          <button type="submit">Verify OTP</button>
+        </form>
+      )}
+
+      {!otpSent && loginType === "student" && (
+        <p className="auth-link">
+          Don't have an account? <Link to="/register">Register</Link>
+        </p>
       )}
       <p className="auth-link">
         <Link to="/">Back to home</Link>

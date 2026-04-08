@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import api from "../utils/api";
 
 function Register() {
   const [name, setName] = useState("");
@@ -9,7 +10,7 @@ function Register() {
   const [message, setMessage] = useState("");
   const navigate = useNavigate();
 
-  const handleRegister = (e) => {
+  const handleRegister = async (e) => {
     e.preventDefault();
     setMessage("");
 
@@ -26,42 +27,18 @@ function Register() {
       return;
     }
 
-    const users = JSON.parse(localStorage.getItem("students") || "[]");
-    if (users.some((u) => u.email.toLowerCase() === email.toLowerCase())) {
-      setMessage("An account with this email already exists.");
-      return;
-    }
-
-    users.push({
-      name: name.trim(),
-      email: email.trim().toLowerCase(),
-      password,
-    });
-    localStorage.setItem("students", JSON.stringify(users));
-    setMessage("Registration successful. You can now login.");
-    setTimeout(() => navigate("/login"), 1500);
-  };
-
-  const handleGoogleRegister = () => {
-    // Demo "Continue with Google" flow for first-time registration
-    const email = "google.student@example.com";
-    const displayName = "Google Student";
-
-    const users = JSON.parse(localStorage.getItem("students") || "[]");
-    if (!users.some((u) => u.email.toLowerCase() === email.toLowerCase())) {
-      users.push({
-        name: displayName,
-        email,
-        password: null,
+    try {
+      const response = await api.post("/auth/register", {
+        name: name.trim(),
+        email: email.trim().toLowerCase(),
+        password,
+        role: "STUDENT"
       });
-      localStorage.setItem("students", JSON.stringify(users));
+      setMessage("Registration successful! You can now login. (An OTP will be sent to your email on login)");
+      setTimeout(() => navigate("/login"), 3000);
+    } catch (err) {
+      setMessage(err.response?.data?.message || "Failed to register.");
     }
-
-    sessionStorage.setItem(
-      "studentUser",
-      JSON.stringify({ email, name: displayName })
-    );
-    navigate("/student");
   };
 
   return (
@@ -95,12 +72,6 @@ function Register() {
         {message && <p className="auth-message">{message}</p>}
         <button type="submit">Register</button>
       </form>
-
-      <button type="button" className="google-btn" onClick={handleGoogleRegister}>
-        <span className="google-icon">G</span>
-        <span>Continue with Google</span>
-      </button>
-
       <p className="auth-link">
         Already have an account? <Link to="/login">Login</Link>
       </p>
